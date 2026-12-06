@@ -13,14 +13,27 @@ use forma_lang::{
     eval_script, is_invariant_violation_err, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE,
     SPEC_PIPE_GBNF,
 };
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Write one line to stdout, returning `false` cleanly when a downstream pipe (`head`, `grep -q`, etc.) closes early.
+fn write_stdout_line(line: &str) -> bool {
+    let mut out = io::stdout().lock();
+    match writeln!(out, "{line}").and_then(|()| out.flush()) {
+        Ok(()) => true,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => false,
+        Err(e) => {
+            eprintln!("ERR: stdout write failed: {e}");
+            process::exit(1);
+        }
+    }
+}
+
 fn print_help() {
-    println!(
+    write_stdout_line(&format!(
         "forma {VERSION} — pure-Rust headless 3D polyhedral modeling engine for AI agents\n\
          \n\
          USAGE:\n\
@@ -57,7 +70,7 @@ fn print_help() {
            1  Script, I/O, or export error\n\
            2  Invalid CLI usage or flag\n\
            3  Strict manifold/invariant check failed"
-    );
+    ));
 }
 
 fn main() {
@@ -69,7 +82,7 @@ fn main() {
 
     match args[0].as_str() {
         "version" | "--version" | "-V" => {
-            println!("forma {VERSION}");
+            write_stdout_line(&format!("forma {VERSION}"));
             return;
         }
         "spec" => {
@@ -118,22 +131,21 @@ fn main() {
             }
             if let Some(t) = topic {
                 match spec_topic(&t) {
-                    Ok(s) => println!("{s}"),
+                    Ok(s) => {
+                        write_stdout_line(s);
+                    }
                     Err(e) => {
                         eprintln!("ERR: {e}");
                         process::exit(2);
                     }
                 }
             } else if gbnf {
-                println!("{SPEC_PIPE_GBNF}");
+                write_stdout_line(SPEC_PIPE_GBNF);
             } else {
-                println!(
-                    "{}",
-                    match dialect {
-                        Dialect::Pipe => SPEC_PIPE,
-                        Dialect::Compact => SPEC_COMPACT,
-                    }
-                );
+                write_stdout_line(match dialect {
+                    Dialect::Pipe => SPEC_PIPE,
+                    Dialect::Compact => SPEC_COMPACT,
+                });
             }
             return;
         }
@@ -203,9 +215,8 @@ fn main() {
                         feats.summary(name, unit)
                     );
                     if as_json {
-                        println!(
-                            "{}",
-                            serde_json::json!({
+                        write_stdout_line(
+                            &serde_json::json!({
                                 "ok": true,
                                 "elapsed_ms": ms,
                                 "part": name,
@@ -214,14 +225,15 @@ fn main() {
                                 "features": feats,
                                 "text": text,
                             })
+                            .to_string(),
                         );
                     } else {
-                        println!("{text}");
+                        write_stdout_line(&text);
                     }
                 }
                 Err(e) => {
                     if as_json {
-                        println!("{}", serde_json::json!({ "ok": false, "error": e }));
+                        write_stdout_line(&serde_json::json!({ "ok": false, "error": e }).to_string());
                     } else {
                         eprintln!("ERR: {e}");
                     }
@@ -451,7 +463,7 @@ fn main() {
             }
             let fail_output = |msg: String| -> ! {
                 if as_json {
-                    println!("{}", serde_json::json!({ "ok": false, "error": msg }));
+                    write_stdout_line(&serde_json::json!({ "ok": false, "error": msg }).to_string());
                 } else {
                     eprintln!("ERR: {msg}");
                 }
@@ -500,13 +512,12 @@ fn main() {
             if is_lint_cmd {
                 let rep = lint_report.expect("is_lint_cmd forces critique = true");
                 if as_json {
-                    println!(
-                        "{}",
-                        serde_json::to_string(&rep)
-                            .expect("LintReport serialization is infallible")
+                    write_stdout_line(
+                        &serde_json::to_string(&rep)
+                            .expect("LintReport serialization is infallible"),
                     );
                 } else {
-                    println!("{}", rep.full_text());
+                    write_stdout_line(&rep.full_text());
                 }
             } else if as_json {
                 if let Some(rep) = lint_report {
@@ -519,19 +530,17 @@ fn main() {
                                 .expect("LintReport serialization is infallible"),
                         );
                     }
-                    println!("{}", val);
+                    write_stdout_line(&val.to_string());
                 } else {
-                    println!(
-                        "{}",
-                        serde_json::to_string(&obs)
-                            .expect("Observation serialization is infallible")
+                    write_stdout_line(
+                        &serde_json::to_string(&obs)
+                            .expect("Observation serialization is infallible"),
                     );
                 }
-            } else {
-                println!("{}", obs.text);
+            } else if write_stdout_line(&obs.text) {
                 if let Some(rep) = lint_report {
                     if let Some(crit) = rep.critique_text() {
-                        println!("{crit}");
+                        write_stdout_line(&crit);
                     }
                 }
             }
@@ -541,7 +550,7 @@ fn main() {
         }
         Err(e) => {
             if as_json {
-                println!("{}", serde_json::json!({ "ok": false, "error": e }));
+                write_stdout_line(&serde_json::json!({ "ok": false, "error": e }).to_string());
             } else {
                 eprintln!("ERR: {e}");
             }

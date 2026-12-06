@@ -206,7 +206,15 @@ export class FormaSession {
   /** Render a studio PNG preview (`quad|front|back|right|left|top|iso`) of all named scene parts combined. */
   exportScenePngBytes(size?: number, view?: FormaView | string): Uint8Array;
   /** Render a named view (`quad|front|back|right|left|top|iso`) PNG for a part or the full scene. */
-  exportViewPngBytes(opts?: { part?: string; size?: number; view?: FormaView | string; scene?: boolean }): Uint8Array;
+  exportViewPngBytes(opts?: {
+    part?: string;
+    size?: number;
+    view?: FormaView | string;
+    scene?: boolean;
+    markRendered?: boolean;
+  }): Uint8Array;
+  /** Record that the current scene revision has been visually rendered (e.g. after writing a PNG). */
+  markRendered(): void;
   /** Render a 1200x900 dimensioned SVG blueprint of all named scene parts combined. */
   exportSceneSvg(): string;
   /** Compute topological & spatial invariants for the current or named part. */
