@@ -722,3 +722,43 @@ fn issue_187_glb_primitive_without_material_keeps_the_default() {
     assert_eq!(p.materials[0], forma_core::Material::default());
     assert_eq!(p.faces.iter().filter(|f| f.mat_id == 0).count(), 12);
 }
+
+#[test]
+fn test_issue_186_section_loops_scale_invariant() {
+    use forma_core::boolean::{boolean_op, BoolOp};
+    use forma_core::primitives::make_cylinder;
+    use forma_core::spatial::section_z;
+
+    let rod_m = make_cylinder(0.001, 0.02, 64, 1);
+    let rod_mm = make_cylinder(1.0, 20.0, 64, 1);
+    let sec_rod_m = section_z(&rod_m, 0.0);
+    let sec_rod_mm = section_z(&rod_mm, 0.0);
+    assert_eq!(sec_rod_m.loops, 1, "metre rod loops");
+    assert_eq!(sec_rod_mm.loops, 1, "millimetre rod loops");
+    assert_near(sec_rod_m.area * 1e6, sec_rod_mm.area, "rod area unit scale");
+    assert_near(sec_rod_m.perimeter * 1e3, sec_rod_mm.perimeter, "rod perimeter unit scale");
+
+    let pipe_m = boolean_op(
+        &make_cylinder(0.001, 0.02, 64, 1),
+        &make_cylinder(0.0005, 0.03, 64, 2),
+        BoolOp::Difference,
+        None,
+        3,
+    )
+    .expect("metre pipe boolean");
+    let pipe_mm = boolean_op(
+        &make_cylinder(1.0, 20.0, 64, 1),
+        &make_cylinder(0.5, 30.0, 64, 2),
+        BoolOp::Difference,
+        None,
+        3,
+    )
+    .expect("millimetre pipe boolean");
+    let sec_pipe_m = section_z(&pipe_m, 0.0);
+    let sec_pipe_mm = section_z(&pipe_mm, 0.0);
+    assert_eq!(sec_pipe_m.loops, 2, "metre pipe loops");
+    assert_eq!(sec_pipe_mm.loops, 2, "millimetre pipe loops");
+
+    let big = make_cylinder(1000.0, 2000.0, 64, 1);
+    assert_eq!(section_z(&big, 0.0).loops, 1, "large cylinder loops");
+}
