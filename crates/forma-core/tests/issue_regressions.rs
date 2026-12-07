@@ -722,3 +722,58 @@ fn issue_187_glb_primitive_without_material_keeps_the_default() {
     assert_eq!(p.materials[0], forma_core::Material::default());
     assert_eq!(p.faces.iter().filter(|f| f.mat_id == 0).count(), 12);
 }
+
+#[test]
+fn test_issue_183_concave_quad_triangulation_and_glb() {
+    let build_prism = |pts: [(f64, f64); 4]| -> PolyMesh {
+        let mut m = PolyMesh::new();
+        for &(x, y) in &pts {
+            m.add_vert(Vec3::new(x, y, 0.0));
+        }
+        for &(x, y) in &pts {
+            m.add_vert(Vec3::new(x, y, 1.0));
+        }
+        m.add_face(vec![3, 2, 1, 0], 0, Some("bottom"));
+        m.add_face(vec![4, 5, 6, 7], 0, Some("top"));
+        m.add_face(vec![0, 1, 5, 4], 0, Some("side"));
+        m.add_face(vec![1, 2, 6, 5], 0, Some("side"));
+        m.add_face(vec![2, 3, 7, 6], 0, Some("side"));
+        m.add_face(vec![3, 0, 4, 7], 0, Some("side"));
+        m
+    };
+
+    let signed_xy_area = |a: Vec3, b: Vec3, c: Vec3| -> f64 {
+        0.5 * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
+    };
+
+    // Outside diagonal (length 4) is shorter than the interior diagonal (length 5).
+    // Test both cyclic rotations so both (true, false) and (false, true) branches run.
+    let base = [(0.0, 5.0), (-2.0, -1.0), (0.0, 0.0), (2.0, -1.0)];
+    let rotated = [(-2.0, -1.0), (0.0, 0.0), (2.0, -1.0), (0.0, 5.0)];
+
+    for pts in [base, rotated] {
+        let prism = build_prism(pts);
+        let direct_tris = prism.triangulate_face(1);
+        assert_eq!(direct_tris.len(), 2);
+        for [ia, ib, ic] in direct_tris {
+            let area = signed_xy_area(prism.verts[ia], prism.verts[ib], prism.verts[ic]);
+            assert_near(area, 5.0, "direct concave quad triangle area");
+        }
+
+        let glb = forma_core::export::write_glb_bytes(&prism, true).expect("write glb");
+        let imported = forma_core::import::read_glb_bytes(&glb).expect("read glb");
+        let mut top_areas = Vec::new();
+        for fi in 0..imported.faces.len() {
+            for [ia, ib, ic] in imported.triangulate_face(fi) {
+                let (a, b, c) = (imported.verts[ia], imported.verts[ib], imported.verts[ic]);
+                if (a.z - 1.0).abs() < 1e-4 && (b.z - 1.0).abs() < 1e-4 && (c.z - 1.0).abs() < 1e-4 {
+                    top_areas.push(signed_xy_area(a, b, c));
+                }
+            }
+        }
+        assert_eq!(top_areas.len(), 2, "expected 2 top triangles in GLB");
+        for area in top_areas {
+            assert!((area - 5.0).abs() < 1e-4, "GLB top triangle area {area} expected 5.0");
+        }
+    }
+}
